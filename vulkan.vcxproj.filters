@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{54a826ce-f3d3-475a-a61c-448158af074d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{020465eb-1007-4b92-acff-477501ebad55}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="shaders">
+      <UniqueIdentifier>{429cbdce-f7be-4377-ace5-b236ed98afea}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Components">
+      <UniqueIdentifier>{79ee0148-d7db-458e-a04c-accfc8733a6b}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\swapchain.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\app.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\buffer.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\device.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\pipeline.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\window.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\main.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="shaders\shader.slang">
+      <Filter>shaders</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="shaders\slang.spv">
+      <Filter>shaders</Filter>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <Text Include="CMakeLists.txt">
+      <Filter>Source Files</Filter>
+    </Text>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="include\swapchain.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\lib.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\app.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\buffer.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\device.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\pipeline.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\window.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>
