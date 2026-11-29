@@ -1,8 +1,24 @@
 cmake_minimum_required(VERSION 3.30.4)
 project(vulkan LANGUAGES CXX)
 
-find_package(Vulkan REQUIRED)
-find_package(glfw3 CONFIG REQUIRED)
+find_package(Vulkan 1.4 REQUIRED)
+
+option(VULKAN_FUN_FETCH_GLFW "Download GLFW when a local package is unavailable" OFF)
+if(VULKAN_FUN_FETCH_GLFW)
+    find_package(glfw3 CONFIG QUIET)
+    if(NOT TARGET glfw)
+        include(FetchContent)
+        set(GLFW_BUILD_DOCS OFF CACHE BOOL "Build GLFW documentation")
+        set(GLFW_INSTALL OFF CACHE BOOL "Install GLFW")
+        FetchContent_Declare(glfw
+            URL https://codeload.github.com/glfw/glfw/tar.gz/7b6aead9fb88b3623e3b3725ebb42670cbe4c579
+            URL_HASH SHA256=169d49096e339caabbc12e1762273c5cb9130a535a282ba46cf5c14ab6e55694
+        )
+        FetchContent_MakeAvailable(glfw)
+    endif()
+else()
+    find_package(glfw3 CONFIG REQUIRED)
+endif()
 
 add_executable(vulkan
     src/app.cpp

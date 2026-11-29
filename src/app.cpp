@@ -187,9 +187,10 @@ void HelloTriangleApplication::drawFrame() {
 	vk::Result result;
 	uint32_t imageIndex;
 	try {
-		auto res = appSwapChain.getSwapChain().acquireNextImage(UINT64_MAX, *presentCompleteSemaphores[frameIndex], nullptr);
-		result = res.first;
-		imageIndex = res.second;
+		auto [acquireResult, acquiredImageIndex] = appSwapChain.getSwapChain().acquireNextImage(
+			UINT64_MAX, *presentCompleteSemaphores[frameIndex], nullptr);
+		result = acquireResult;
+		imageIndex = acquiredImageIndex;
 	}
 	catch (const vk::OutOfDateKHRError){
 		HelloTriangleApplication::recreateSwapChain();
