@@ -3,7 +3,13 @@ project(vulkan LANGUAGES CXX)
 
 find_package(Vulkan 1.4 REQUIRED)
 
-option(VULKAN_FUN_FETCH_GLFW "Download GLFW when a local package is unavailable" OFF)
+set(EXTERNAL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/External_Libraries")
+
+set(GLFW_DIR "${EXTERNAL_DIR}/GLFW")
+set(GLM_DIR "${EXTERNAL_DIR}/glm")
+set(VULKAN_DIR "${EXTERNAL_DIR}/Vulkan")
+
+option(VULKAN_FUN_FETCH_GLFW "Download GLFW when a local package is unavailable" ON)
 if(VULKAN_FUN_FETCH_GLFW)
     find_package(glfw3 CONFIG QUIET)
     if(NOT TARGET glfw)
@@ -30,8 +36,18 @@ add_executable(vulkan
     src/window.cpp
 )
 target_compile_features(vulkan PRIVATE cxx_std_20)
-target_include_directories(vulkan PRIVATE include)
-target_link_libraries(vulkan PRIVATE Vulkan::Vulkan glfw)
+
+target_include_directories(vulkan PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${GLFW_DIR}/include"
+    "${GLM_DIR}"
+    "${VULKAN_DIR}/Include"
+)
+
+target_link_libraries(vulkan PRIVATE
+    "${GLFW_DIR}/lib-vc2022/glfw3.lib"
+    "${VULKAN_DIR}/Lib/vulkan-1.lib"
+)
 set_property(TARGET vulkan PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:vulkan>")
 
 find_program(SLANGC_EXECUTABLE NAMES slangc HINTS "$ENV{VULKAN_SDK}/Bin")
