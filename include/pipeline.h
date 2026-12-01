@@ -5,20 +5,15 @@
 
 class pipeline {
 public:
-	void init(const vk::raii::Device& device,
-		vk::SurfaceFormatKHR surfaceFormat,
-		vk::Extent2D extent);
-	void cleanup();
-	void createGraphicsPipeline();
-	static std::vector<char> readFile(const std::string& filename);
-	[[nodiscard]] vk::raii::ShaderModule createShaderModule(const std::vector<char>& code) const;
-	const vk::raii::Pipeline& getPipeline() const { return graphicsPipeline; }
+    void rebuild(const vk::raii::Device& device, vk::Format colorFormat,
+                 vk::Format depthFormat = vk::Format::eUndefined);
+    static vk::raii::ShaderModule loadShader(const vk::raii::Device& device, const char* filename);
+    const vk::raii::Pipeline& getPipeline() const { return graphicsPipeline; }
+    vk::PipelineLayout layout() const { return *pipelineLayout; }
+
 private:
-	const vk::raii::Device* device_ptr = nullptr;
-	vk::SurfaceFormatKHR swapChainSurfaceFormat;
-	vk::Extent2D swapChainExtent;
-	vk::raii::PipelineLayout pipelineLayout = nullptr;
-	vk::raii::Pipeline graphicsPipeline = nullptr;
+    vk::raii::PipelineLayout pipelineLayout = nullptr;
+    vk::raii::Pipeline graphicsPipeline = nullptr;
 };
 
 #endif

@@ -1,17 +1,21 @@
 #include "buffer.h"
 
+#include "depth_buffer.h"
+#include "mesh_renderer.h"
+#include "pipeline.h"
+
 void buffer::init(const vk::raii::Device& dev,
 	uint32_t queueFamilyIndex,
 	const std::vector<vk::Image>& images,
 	vk::Extent2D extent,
 	const std::vector<vk::raii::ImageView>& imageViews,
-	const vk::raii::Pipeline& pipeline) {
+	const pipeline& graphics) {
 	device_ptr = &dev;
 	queueFamilyIndex_m = queueFamilyIndex;
 	swapChainImages_ptr = &images;
 	swapChainExtent = extent;
 	swapChainImageViews_ptr = &imageViews;
-	graphicsPipeline_ptr = &pipeline;
+	graphicsPipeline_ptr = &graphics;
 }
 
 void buffer::updateExtent(vk::Extent2D extent) {
@@ -35,9 +39,11 @@ void buffer::createCommandBuffers() {
 	commandBuffers = vk::raii::CommandBuffers(*device_ptr, allocInfo);
 }
 
-void buffer::recordCommandBuffer(uint32_t imageIndex) {
-	commandBuffers[frameIndex].reset();
-	commandBuffers[frameIndex].begin({});
+void buffer::recordCommandBuffer(uint32_t imageIndex, const MeshRenderer* mesh, const DepthBuffer& depth) {
+	auto& commands = commandBuffers[frameIndex];
+	commands.reset();
+	commands.begin({});
+	if (mesh) mesh->recordExpansion(commands, frameIndex);
 
 	// Before starting rendering, transition the swapchain image to vk::ImageLayout::eColorAttachmentOptimal
 	transition_image_layout(imageIndex,
@@ -49,7 +55,8 @@ void buffer::recordCommandBuffer(uint32_t imageIndex) {
 		vk::PipelineStageFlagBits2::eColorAttachmentOutput);	// dstStage
 
 	// Set up the color attachment
-	vk::ClearValue clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 0.0f);
+	vk::ClearValue clearColor = mesh ? vk::ClearColorValue(0.016f,0.024f,0.041f,1.0f) :
+		vk::ClearColorValue(0.0f,0.0f,0.0f,0.0f);
 	vk::RenderingAttachmentInfo attachmentInfo{};
 	attachmentInfo.imageView = *(*swapChainImageViews_ptr)[imageIndex];
 	attachmentInfo.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
@@ -64,18 +71,24 @@ void buffer::recordCommandBuffer(uint32_t imageIndex) {
 	renderingInfo.layerCount = 1;
 	renderingInfo.colorAttachmentCount = 1;
 	renderingInfo.pColorAttachments = &attachmentInfo;
+	vk::RenderingAttachmentInfo depthInfo;
+	if (mesh) {
+		depthInfo = depth.prepare(commands, imageIndex);
+		renderingInfo.pDepthAttachment = &depthInfo;
+	}
 
 	// Begin rendering
-	commandBuffers[frameIndex].beginRendering(renderingInfo);
+	commands.beginRendering(renderingInfo);
 
 	// Render commands
-	commandBuffers[frameIndex].bindPipeline(vk::PipelineBindPoint::eGraphics, **graphicsPipeline_ptr);
-	commandBuffers[frameIndex].setViewport(0, vk::Viewport(0.0f, 0.0f, static_cast<float>(swapChainExtent.width), static_cast<float>(swapChainExtent.height), 0.0f, 1.0f));
-	commandBuffers[frameIndex].setScissor(0, vk::Rect2D(vk::Offset2D{ 0, 0 }, swapChainExtent));
-	commandBuffers[frameIndex].draw(3, 1, 0, 0); // Vertex count, Instance Count, First Vertex, First Instance
+	commands.bindPipeline(vk::PipelineBindPoint::eGraphics, *graphicsPipeline_ptr->getPipeline());
+	commands.setViewport(0, vk::Viewport(0.0f, 0.0f, static_cast<float>(swapChainExtent.width), static_cast<float>(swapChainExtent.height), 0.0f, 1.0f));
+	commands.setScissor(0, vk::Rect2D(vk::Offset2D{ 0, 0 }, swapChainExtent));
+	if (mesh) mesh->draw(commands, graphicsPipeline_ptr->layout(), frameIndex, swapChainExtent);
+	else commands.draw(3, 1, 0, 0);
 
 	// End Rendering
-	commandBuffers[frameIndex].endRendering();
+	commands.endRendering();
 
 	// After rendering, transition the swapchain image to vk::ImageLayout::ePresentSrcKHR
 	transition_image_layout(imageIndex,
@@ -88,7 +101,7 @@ void buffer::recordCommandBuffer(uint32_t imageIndex) {
 	);
 
 	// End command buffer
-	commandBuffers[frameIndex].end();
+	commands.end();
 }
 
 void buffer::transition_image_layout(uint32_t imageIndex,
@@ -123,9 +136,4 @@ void buffer::transition_image_layout(uint32_t imageIndex,
 	dependency_info.pImageMemoryBarriers = &barrier;
 
 	commandBuffers[frameIndex].pipelineBarrier2(dependency_info);
-}
-
-void buffer::cleanup() {
-	commandBuffers.clear();
-	commandPool = nullptr;
 }

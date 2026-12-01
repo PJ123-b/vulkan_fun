@@ -36,6 +36,36 @@
     <ClCompile Include="src\main.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="src\depth_buffer.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\mesh_geometry.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\mesh_renderer.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\physics\collision.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\physics\demo_options.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\physics\elements.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\physics\material.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\physics\scenes.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\physics\vbd.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\physics\world.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="shaders\shader.slang">
@@ -44,6 +74,18 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="shaders\slang.spv">
+      <Filter>shaders</Filter>
+    </None>
+    <None Include="shaders\physics\expand.slang">
+      <Filter>shaders</Filter>
+    </None>
+    <None Include="shaders\physics\expand.spv">
+      <Filter>shaders</Filter>
+    </None>
+    <None Include="shaders\physics\mesh.slang">
+      <Filter>shaders</Filter>
+    </None>
+    <None Include="shaders\physics\mesh.spv">
       <Filter>shaders</Filter>
     </None>
   </ItemGroup>
@@ -72,6 +114,36 @@
       <Filter>Components</Filter>
     </ClInclude>
     <ClInclude Include="include\window.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\depth_buffer.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\mesh_geometry.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\mesh_renderer.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\render_memory.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="src\physics\collision.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\physics\elements.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\physics\material.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\physics\math.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\physics\scenes.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="include\physics\world.h">
       <Filter>Components</Filter>
     </ClInclude>
   </ItemGroup>

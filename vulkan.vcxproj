@@ -26,16 +26,30 @@
     <ClCompile Include="src\pipeline.cpp" />
     <ClCompile Include="src\swapchain.cpp" />
     <ClCompile Include="src\window.cpp" />
+    <ClCompile Include="src\depth_buffer.cpp" />
+    <ClCompile Include="src\mesh_geometry.cpp" />
+    <ClCompile Include="src\mesh_renderer.cpp" />
+    <ClCompile Include="src\physics\collision.cpp" />
+    <ClCompile Include="src\physics\demo_options.cpp" />
+    <ClCompile Include="src\physics\elements.cpp" />
+    <ClCompile Include="src\physics\material.cpp" />
+    <ClCompile Include="src\physics\scenes.cpp" />
+    <ClCompile Include="src\physics\vbd.cpp" />
+    <ClCompile Include="src\physics\world.cpp" />
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="shaders\shader.slang">
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">&quot;$(VULKAN_SDK)\Bin\slangc.exe&quot; &quot;%(FullPath)&quot; -target spirv -profile spirv_1_4 -emit-spirv-directly -fvk-use-entrypoint-name -entry vertMain -entry fragMain -o &quot;$(ProjectDir)shaders\slang.spv&quot;</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(ProjectDir)shaders\slang.spv</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64' And Exists('$(VulkanRoot)\Bin\slangc.exe')">&quot;$(VulkanRoot)\Bin\slangc.exe&quot; &quot;%(FullPath)&quot; -target spirv -profile spirv_1_4 -emit-spirv-directly -fvk-use-entrypoint-name -entry vertMain -entry fragMain -o &quot;$(ProjectDir)shaders\slang.spv&quot;</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64' And Exists('$(VulkanRoot)\Bin\slangc.exe')">$(ProjectDir)shaders\slang.spv</Outputs>
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>
     <None Include="shaders\slang.spv" />
+    <None Include="shaders\physics\expand.slang" />
+    <None Include="shaders\physics\expand.spv" />
+    <None Include="shaders\physics\mesh.slang" />
+    <None Include="shaders\physics\mesh.spv" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="CMakeLists.txt" />
@@ -48,6 +62,16 @@
     <ClInclude Include="include\pipeline.h" />
     <ClInclude Include="include\swapchain.h" />
     <ClInclude Include="include\window.h" />
+    <ClInclude Include="include\depth_buffer.h" />
+    <ClInclude Include="include\mesh_geometry.h" />
+    <ClInclude Include="include\mesh_renderer.h" />
+    <ClInclude Include="include\render_memory.h" />
+    <ClInclude Include="src\physics\collision.h" />
+    <ClInclude Include="include\physics\elements.h" />
+    <ClInclude Include="include\physics\material.h" />
+    <ClInclude Include="include\physics\math.h" />
+    <ClInclude Include="include\physics\scenes.h" />
+    <ClInclude Include="include\physics\world.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
@@ -104,6 +128,10 @@
   <PropertyGroup>
     <VulkanLibraryDirectory Condition="'$(Platform)'=='Win32'">Lib32</VulkanLibraryDirectory>
     <VulkanLibraryDirectory Condition="'$(Platform)'=='x64'">Lib</VulkanLibraryDirectory>
+    <GlfwRoot Condition="'$(GLFW_ROOT)' != ''">$(GLFW_ROOT)</GlfwRoot>
+    <GlfwRoot Condition="'$(GlfwRoot)' == ''">$(ProjectDir)External_Libraries\GLFW</GlfwRoot>
+    <VulkanRoot Condition="'$(VULKAN_SDK)' != ''">$(VULKAN_SDK)</VulkanRoot>
+    <VulkanRoot Condition="'$(VulkanRoot)' == ''">$(ProjectDir)External_Libraries\Vulkan</VulkanRoot>
     <LocalDebuggerWorkingDirectory>$(ProjectDir)</LocalDebuggerWorkingDirectory>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
@@ -112,14 +140,14 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>WIN32;_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>$(ProjectDir)include;$(GLFW_ROOT)\include;$(VULKAN_SDK)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)include;$(GlfwRoot)\include;$(VulkanRoot)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(GLFW_ROOT)\lib-vc2022;$(VULKAN_SDK)\$(VulkanLibraryDirectory);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>vulkan-1.lib;glfw3.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(GlfwRoot)\lib-vc2022;$(VulkanRoot)\$(VulkanLibraryDirectory);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>vulkan-1.lib;glfw3.lib;gdi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -130,7 +158,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>WIN32;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>$(ProjectDir)include;$(GLFW_ROOT)\include;$(VULKAN_SDK)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)include;$(GlfwRoot)\include;$(VulkanRoot)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>
     <Link>
@@ -138,8 +166,8 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(GLFW_ROOT)\lib-vc2022;$(VULKAN_SDK)\$(VulkanLibraryDirectory);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>vulkan-1.lib;glfw3.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(GlfwRoot)\lib-vc2022;$(VulkanRoot)\$(VulkanLibraryDirectory);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>vulkan-1.lib;glfw3.lib;gdi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -148,15 +176,15 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>$(ProjectDir)include;$(GLFW_ROOT)\include;$(VULKAN_SDK)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)include;$(GlfwRoot)\include;$(VulkanRoot)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(GLFW_ROOT)\lib-vc2022;$(VULKAN_SDK)\$(VulkanLibraryDirectory);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>vulkan-1.lib;glfw3.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(GlfwRoot)\lib-vc2022;$(VulkanRoot)\$(VulkanLibraryDirectory);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>vulkan-1.lib;glfw3.lib;gdi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -167,7 +195,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>$(ProjectDir)include;$(GLFW_ROOT)\include;$(VULKAN_SDK)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)include;$(GlfwRoot)\include;$(VulkanRoot)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>
     <Link>
@@ -175,8 +203,8 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(GLFW_ROOT)\lib-vc2022;$(VULKAN_SDK)\$(VulkanLibraryDirectory);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>vulkan-1.lib;glfw3.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(GlfwRoot)\lib-vc2022;$(VulkanRoot)\$(VulkanLibraryDirectory);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>vulkan-1.lib;glfw3.lib;gdi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

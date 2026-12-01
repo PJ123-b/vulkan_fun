@@ -74,7 +74,10 @@ add_executable(vulkan
     src/app.cpp
     src/buffer.cpp
     src/device.cpp
+    src/depth_buffer.cpp
     src/main.cpp
+    src/mesh_geometry.cpp
+    src/mesh_renderer.cpp
     src/pipeline.cpp
     src/swapchain.cpp
     src/window.cpp
@@ -85,29 +88,49 @@ target_include_directories(vulkan PRIVATE include)
 target_link_libraries(vulkan PRIVATE Vulkan::Vulkan glfw fem_physics)
 set_property(TARGET vulkan PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:vulkan>")
 
-find_program(SLANGC_EXECUTABLE NAMES slangc HINTS "$ENV{VULKAN_SDK}/Bin")
-set(SHADER_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/compiled-shaders/slang.spv")
-if(SLANGC_EXECUTABLE)
-    set(SHADER_INPUT "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shader.slang")
-    set(SHADER_COMMAND "${SLANGC_EXECUTABLE}" "${SHADER_INPUT}"
-        -target spirv -profile spirv_1_4 -emit-spirv-directly
-        -fvk-use-entrypoint-name -entry vertMain -entry fragMain -o "${SHADER_OUTPUT}")
-else()
-    set(SHADER_INPUT "${CMAKE_CURRENT_SOURCE_DIR}/shaders/slang.spv")
-    set(SHADER_COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${SHADER_INPUT}" "${SHADER_OUTPUT}")
-endif()
+find_program(SLANGC_EXECUTABLE NAMES slangc HINTS "${VULKAN_DIR}/Bin" "$ENV{VULKAN_SDK}/Bin")
+add_custom_target(vulkan_shaders)
+function(stage_shader target source asset)
+    set(shader_output "${CMAKE_CURRENT_BINARY_DIR}/compiled-shaders/${asset}")
+    get_filename_component(asset_dir "${asset}" DIRECTORY)
+    if(SLANGC_EXECUTABLE)
+        set(shader_input "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${source}")
+        set(compile "${SLANGC_EXECUTABLE}" "${shader_input}" -target spirv -profile spirv_1_4
+            -emit-spirv-directly -fvk-use-entrypoint-name ${ARGN} -o "${shader_output}")
+        set(shader_dependencies "${shader_input}" "${SLANGC_EXECUTABLE}")
+    else()
+        set(shader_input "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${asset}")
+        set(compile "${CMAKE_COMMAND}" -E copy_if_different "${shader_input}" "${shader_output}")
+        set(shader_dependencies "${shader_input}")
+    endif()
+    add_custom_command(
+        OUTPUT "${shader_output}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/compiled-shaders/${asset_dir}"
+        COMMAND ${compile}
+        DEPENDS ${shader_dependencies}
+        VERBATIM
+    )
+    add_custom_target(${target}
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:vulkan>/shaders/${asset_dir}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${shader_output}" "$<TARGET_FILE_DIR:vulkan>/shaders/${asset}"
+        DEPENDS "${shader_output}"
+        VERBATIM
+    )
+    add_dependencies(vulkan_shaders ${target})
+endfunction()
+stage_shader(triangle_shader shader.slang slang.spv -entry vertMain -entry fragMain)
+stage_shader(mesh_shader physics/mesh.slang physics/mesh.spv -entry vertMain -entry fragMain)
+stage_shader(expand_shader physics/expand.slang physics/expand.spv -entry expandMain)
+add_dependencies(vulkan vulkan_shaders)
 
-add_custom_command(
-    OUTPUT "${SHADER_OUTPUT}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/compiled-shaders"
-    COMMAND ${SHADER_COMMAND}
-    DEPENDS "${SHADER_INPUT}"
-    VERBATIM
-)
-add_custom_target(vulkan_shader
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:vulkan>/shaders"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${SHADER_OUTPUT}" "$<TARGET_FILE_DIR:vulkan>/shaders/slang.spv"
-    DEPENDS "${SHADER_OUTPUT}"
-    VERBATIM
-)
-add_dependencies(vulkan vulkan_shader)
+option(VULKAN_FUN_TEST_VULKAN "Run viewer tests on a Vulkan driver and display" OFF)
+if(BUILD_TESTING AND VULKAN_FUN_TEST_VULKAN)
+    add_test(NAME vulkan_cube_compute COMMAND vulkan --scene cube --frames 50 --verify-gpu)
+    add_test(NAME vulkan_cloth_compute COMMAND vulkan --scene drape --resolution 5 --frames 55 --verify-gpu)
+    add_test(NAME vulkan_cpu_mesh COMMAND vulkan --scene stack --frames 25 --cpu-mesh)
+    add_test(NAME vulkan_triangle COMMAND vulkan --frames 8 --triangle)
+    set_tests_properties(vulkan_cube_compute vulkan_cloth_compute vulkan_cpu_mesh vulkan_triangle PROPERTIES
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:vulkan>"
+        FAIL_REGULAR_EXPRESSION "Vulkan Error:"
+    )
+endif()

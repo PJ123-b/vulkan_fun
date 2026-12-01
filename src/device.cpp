@@ -1,112 +1,68 @@
 #include "device.h"
 
-void device_c::init(const vk::raii::Instance& inst, const vk::raii::SurfaceKHR& surf) {
-	instance_ptr = &inst;
-	surface_ptr = &surf;
+#include <cstring>
+
+namespace {
+
+struct GraphicsQueue {
+    std::uint32_t index;
+    bool compute;
+};
+
+std::optional<GraphicsQueue> findQueue(const vk::raii::PhysicalDevice& physical, vk::SurfaceKHR surface) {
+    std::optional<GraphicsQueue> selected;
+    const auto families = physical.getQueueFamilyProperties();
+    for (std::uint32_t i = 0; i < families.size(); ++i) {
+        const auto flags = families[i].queueFlags;
+        if (!(flags & vk::QueueFlagBits::eGraphics) || !physical.getSurfaceSupportKHR(i, surface)) continue;
+        selected = GraphicsQueue{i, bool(flags & vk::QueueFlagBits::eCompute)};
+        if (selected->compute) break;
+    }
+    return selected;
 }
 
-void device_c::createLogicalDevice() {
-	// find the index of the first queue family that supports graphics
-	std::vector<vk::QueueFamilyProperties> queueFamilyProperties = physicalDevice.getQueueFamilyProperties();
+} // namespace
 
-	// get the first index into queueFamilyProperties which supports both graphics and present
-	uint32_t queueIndex = ~0;
-	for (uint32_t qfpIndex = 0; qfpIndex < queueFamilyProperties.size(); qfpIndex++) {
-		if ((queueFamilyProperties[qfpIndex].queueFlags & vk::QueueFlagBits::eGraphics) &&
-			physicalDevice.getSurfaceSupportKHR(qfpIndex, *surface_ptr)) {
-			// found a queue family that supports both graphics and present
-			queueIndex = qfpIndex;
-			break;
-		}
-	}
-	if (queueIndex == ~0) {
-		throw std::runtime_error("Could not find a queue that supports both graphics and present -> terminating");
-	}
+void device_c::init(const vk::raii::Instance& instance, const vk::raii::SurfaceKHR& surface) {
+    constexpr const char* extension = vk::KHRSwapchainExtensionName;
+    int bestScore = -1;
+    auto devices = instance.enumeratePhysicalDevices();
+    for (auto& candidate : devices) {
+        const auto props = candidate.getProperties();
+        if (props.apiVersion < vk::ApiVersion14) continue;
+        const auto features = candidate.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan13Features>();
+        const auto& core13 = features.get<vk::PhysicalDeviceVulkan13Features>();
+        if (!core13.dynamicRendering || !core13.synchronization2) continue;
+        const auto extensions = candidate.enumerateDeviceExtensionProperties();
+        if (std::ranges::none_of(extensions, [&](const auto& entry) {
+            return std::strcmp(entry.extensionName, extension) == 0;
+        })) continue;
+        const auto family = findQueue(candidate, *surface);
+        if (!family || candidate.getSurfaceFormatsKHR(*surface).empty() ||
+            candidate.getSurfacePresentModesKHR(*surface).empty()) continue;
 
-	queueFamilyIndex_m = queueIndex;
+        const int score = (props.deviceType == vk::PhysicalDeviceType::eDiscreteGpu ? 2 : 0) + family->compute;
+        if (score <= bestScore) continue;
+        bestScore = score;
+        physicalDevice = std::move(candidate);
+        queueFamilyIndex = family->index;
+        compute = family->compute;
+    }
+    if (bestScore < 0) {
+        throw std::runtime_error("Need a Vulkan 1.4 graphics driver with presentation, dynamic rendering, and synchronization2");
+    }
 
-	// query for Vulkan 1.3 features
-	vk::StructureChain<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan13Features, vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT> featureChain{};
-
-	featureChain.get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering = VK_TRUE;
-	featureChain.get<vk::PhysicalDeviceVulkan13Features>().synchronization2 = VK_TRUE;
-	featureChain.get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState = VK_TRUE;
-
-	std::vector requiredDeviceExtension = {
-		vk::KHRSwapchainExtensionName
-	};
-
-	// create a Device
-	float queuePriority = 0.5f;
-	vk::DeviceQueueCreateInfo deviceQueueCreateInfo{};
-	deviceQueueCreateInfo.queueFamilyIndex = queueIndex;
-	deviceQueueCreateInfo.queueCount = 1;
-	deviceQueueCreateInfo.pQueuePriorities = &queuePriority;
-
-	vk::DeviceCreateInfo deviceCreateInfo{};
-	deviceCreateInfo.pNext = &featureChain.get<vk::PhysicalDeviceFeatures2>();
-	deviceCreateInfo.queueCreateInfoCount = 1;
-	deviceCreateInfo.pQueueCreateInfos = &deviceQueueCreateInfo;
-	deviceCreateInfo.enabledExtensionCount = static_cast<uint32_t>(requiredDeviceExtension.size());
-	deviceCreateInfo.ppEnabledExtensionNames = requiredDeviceExtension.data();
-
-	device = vk::raii::Device(physicalDevice, deviceCreateInfo);
-	queue = vk::raii::Queue(device, queueIndex, 0);
-}
-
-void device_c::pickPhysicalDevice() {
-	auto physicalDevices = vk::raii::PhysicalDevices(*instance_ptr);
-	if (physicalDevices.empty()) {
-		throw std::runtime_error("Failed to find any GPUs with Vulkan support");
-	}
-
-	// We make a multimap to order GPUs based on a score
-	std::multimap<int, vk::raii::PhysicalDevice> candidates;
-
-	for (auto const& pd : physicalDevices) {
-		auto deviceProperties = pd.getProperties();
-		auto deviceFeatures = pd.getFeatures();
-		uint32_t score = 0;
-
-		// A Discrete GPU property is very good
-		if (deviceProperties.deviceType == vk::PhysicalDeviceType::eDiscreteGpu) {
-			score += 1000;
-		}
-
-		// Maximum possible size of textures affects graphics quality
-		score += (deviceProperties.limits.maxImageDimension2D + deviceProperties.limits.maxImageDimension3D);
-
-		// Application can't function without geometry shaders
-		if (!deviceFeatures.geometryShader) {
-			continue;
-		}
-		candidates.insert(std::make_pair(score, pd));
-	}
-
-	// Check if chosen GPU is good at all
-	if (!candidates.empty() && candidates.rbegin()->first > 0) {
-		physicalDevice = candidates.rbegin()->second;
-	}
-	else
-	{
-		throw std::runtime_error("Failed to find a suitable GPU!");
-	}
-}
-
-std::vector<char const*> device_c::getRequiredExtensions() { 
-	uint32_t glfwExtensionCount = 0;
-	auto glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
-
-	std::vector extensions(glfwExtensions, glfwExtensions + glfwExtensionCount);
-	if (enableValidationLayers) {
-		extensions.push_back(vk::EXTDebugUtilsExtensionName);
-	}
-
-	return extensions;
-}
-
-void device_c::cleanup() {
-	queue = nullptr;
-	device = nullptr;
-	physicalDevice = nullptr;
+    constexpr float priority = 1;
+    const vk::DeviceQueueCreateInfo queueInfo({}, queueFamilyIndex, 1, &priority);
+    vk::PhysicalDeviceVulkan13Features core13;
+    core13.setDynamicRendering(true).setSynchronization2(true);
+    auto core11 = physicalDevice.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features>()
+        .get<vk::PhysicalDeviceVulkan11Features>();
+    const bool drawParameters = core11.shaderDrawParameters;
+    core11 = vk::PhysicalDeviceVulkan11Features{};
+    core11.setShaderDrawParameters(drawParameters).setPNext(&core13);
+    vk::DeviceCreateInfo info;
+    info.setPNext(&core11).setQueueCreateInfos(queueInfo).setPEnabledExtensionNames(extension);
+    device = vk::raii::Device(physicalDevice, info);
+    queue = vk::raii::Queue(device, queueFamilyIndex, 0);
 }

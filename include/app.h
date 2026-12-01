@@ -1,50 +1,58 @@
 #ifndef APP_H
 #define APP_H
 
-#include "lib.h"
+#include "buffer.h"
+#include "depth_buffer.h"
+#include "device.h"
+#include "mesh_renderer.h"
 #include "pipeline.h"
 #include "swapchain.h"
 #include "window.h"
-#include "device.h"
-#include "buffer.h"
+
+#include <memory>
 
 class HelloTriangleApplication {
 public:
-	void run();
-	static void framebufferResizedCallback(GLFWwindow* window, int width, int height);
-	void initVulkan();
-	void mainLoop();
-	void cleanup();
+    explicit HelloTriangleApplication(physics::DemoOptions options);
+    void run();
+    static void framebufferResizedCallback(GLFWwindow* window, int width, int height);
+    static void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods);
 
-	uint32_t frameIndex = 0;
-	bool framebufferResized = false;
 private:
-	vk::raii::Context context;
-	vk::raii::Instance instance = nullptr;
+    void createInstance();
+    void initVulkan();
+    void createPresentSemaphores();
+    void rebuildTargets();
+    void recreateSwapChain();
+    void loadScene(physics::SceneId scene);
+    void stepSimulation();
+    void mainLoop();
+    bool drawFrame();
+    static VKAPI_ATTR vk::Bool32 VKAPI_CALL debugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
+        vk::DebugUtilsMessageTypeFlagsEXT type, const vk::DebugUtilsMessengerCallbackDataEXT* data, void* user);
 
-	vk::raii::DebugUtilsMessengerEXT debugMessenger = nullptr;
-	
-	window appWindow;
-	device_c appDevice;
-	pipeline appPipeline;
-	swapchain appSwapChain;
-	buffer appBuffer;
+    physics::DemoOptions options_;
+    physics::Scene scene_;
+    std::optional<physics::SceneId> requestedScene_;
+    double simulatedTime_{};
+    double maxGpuDifference_{};
+    std::uint32_t verifiedFrames_{};
 
-	vk::PhysicalDeviceFeatures deviceFeatures;
-	std::optional<vk::raii::Queue> graphicsQueue;
-	std::optional<vk::raii::Queue> presentQueue;
-	std::vector<vk::raii::Semaphore> presentCompleteSemaphores;
-	std::vector<vk::raii::Semaphore> renderFinishedSemaphores;
-	std::vector<vk::raii::Fence> inFlightFences;
-
-	void createInstance();
-	static VKAPI_ATTR vk::Bool32 VKAPI_CALL debugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT severity, vk::DebugUtilsMessageTypeFlagsEXT type, const vk::DebugUtilsMessengerCallbackDataEXT* pCallbackData, void* pUserdata);
-	void setupDebugMessenger();
-	void createSyncObjects();
-	void createRenderPass();
-	void recreateSwapChain();
-	void drawFrame();
+    vk::raii::Context context;
+    vk::raii::Instance instance = nullptr;
+    vk::raii::DebugUtilsMessengerEXT debugMessenger = nullptr;
+    window appWindow;
+    device_c appDevice;
+    swapchain appSwapChain;
+    pipeline appPipeline;
+    DepthBuffer depth_;
+    std::unique_ptr<MeshRenderer> mesh_;
+    buffer appBuffer;
+    std::vector<vk::raii::Semaphore> presentCompleteSemaphores;
+    std::vector<vk::raii::Semaphore> renderFinishedSemaphores;
+    std::vector<vk::raii::Fence> inFlightFences;
+    std::uint32_t frameIndex{};
+    bool framebufferResized{}, paused_{};
 };
 
 #endif
-

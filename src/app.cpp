@@ -1,269 +1,240 @@
-#include "lib.h"
 #include "app.h"
 
+#include <chrono>
+#include <cstring>
+#include <string>
+
+HelloTriangleApplication::HelloTriangleApplication(physics::DemoOptions options) : options_(std::move(options)) {}
+
 void HelloTriangleApplication::run() {
-	appWindow.init(this);
-	appWindow.initWindow();
-	initVulkan();
-	mainLoop();
-	cleanup();
+    appWindow.initWindow(this);
+    try {
+        initVulkan();
+        if (!options_.triangle) loadScene(options_.scene);
+        mainLoop();
+        appDevice.getDevice().waitIdle();
+    } catch (...) {
+        if (*appDevice.getDevice()) {
+            // A late error can occur while another frame is still in flight.
+            try { appDevice.getDevice().waitIdle(); } catch (const vk::SystemError&) {}
+        }
+        throw;
+    }
+    if (options_.verifyGpu) {
+        std::cout << "gpu_verified_frames=" << verifiedFrames_
+                  << " max_component_error=" << maxGpuDifference_ << '\n';
+    }
 }
 
-void HelloTriangleApplication::framebufferResizedCallback(GLFWwindow* window, int width, int height) {
-	auto app = reinterpret_cast<HelloTriangleApplication*>(glfwGetWindowUserPointer(window));
-	app->framebufferResized = true;
+void HelloTriangleApplication::framebufferResizedCallback(GLFWwindow* window, int, int) {
+    auto* app = static_cast<HelloTriangleApplication*>(glfwGetWindowUserPointer(window));
+    app->framebufferResized = true;
 }
 
-void HelloTriangleApplication::initVulkan() {
-	createInstance();
-	setupDebugMessenger();
-	appWindow.createSurface(instance);
-	appDevice.init(instance, appWindow.getSurface());
-	appDevice.pickPhysicalDevice();
-	appDevice.createLogicalDevice();
-	appSwapChain.init(appWindow.getWindow(), appDevice.getPhysicalDevice(), appDevice.getDevice(), appWindow.getSurface());
-	appSwapChain.createSwapChain();
-	appSwapChain.createImageViews();
-	appPipeline.init(appDevice.getDevice(), appSwapChain.getSurfaceFormat(), appSwapChain.getExtent());
-	appPipeline.createGraphicsPipeline();
-	appBuffer.init(appDevice.getDevice(),
-		appDevice.getQueueFamilyIndex(),
-		appSwapChain.getImages(),
-		appSwapChain.getExtent(),
-		appSwapChain.getImageViews(),
-		appPipeline.getPipeline());
-	appBuffer.createCommandPool();
-	appBuffer.createCommandBuffers();
-	createSyncObjects();
+void HelloTriangleApplication::keyCallback(GLFWwindow* window, int key, int, int action, int) {
+    if (action != GLFW_PRESS) return;
+    auto* app = static_cast<HelloTriangleApplication*>(glfwGetWindowUserPointer(window));
+    if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, GLFW_TRUE);
+    if (app->options_.triangle) return;
+    if (key == GLFW_KEY_SPACE) app->paused_ = !app->paused_;
+    if (key == GLFW_KEY_R) app->requestedScene_ = app->options_.scene;
+    if (key >= GLFW_KEY_1 && key < GLFW_KEY_1 + static_cast<int>(physics::sceneCount)) {
+        app->requestedScene_ = static_cast<physics::SceneId>(key - GLFW_KEY_1 + 1);
+    }
 }
 
 void HelloTriangleApplication::createInstance() {
-	vk::ApplicationInfo appInfo;
-	appInfo.pApplicationName = "Hello Triangle";
-	appInfo.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
-	appInfo.pEngineName = "No Engine";
-	appInfo.engineVersion = VK_MAKE_VERSION(1, 0, 0);
-	appInfo.apiVersion = vk::ApiVersion14;
-
-	// Get required layers
-	std::vector<char const*> requiredLayers;
-	if (enableValidationLayers) {
-		requiredLayers.assign(validationLayers.begin(), validationLayers.end());
-	}
-
-	// Check if required layers are supported by Vulkan implementation
-	auto layerProperties = context.enumerateInstanceLayerProperties();
-	if (std::ranges::any_of(requiredLayers, [&layerProperties](auto const& requiredLayer) {
-		return std::ranges::none_of(layerProperties,
-			[requiredLayer](auto const& layerProperty)
-			{ return strcmp(layerProperty.layerName, requiredLayer) == 0; });
-		}))
-	{
-		throw std::runtime_error("One or more required layers are not supported!");
-	}
-
-	// Get required instance extensions from GLFW
-	uint32_t glfwExtensionCount = 0;
-	auto glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
-
-	auto extensions_required = appDevice.getRequiredExtensions();
-
-	// Check if required GLFW extensions are supported by the Vulkan implementation
-	auto extensionProperties = context.enumerateInstanceExtensionProperties();
-	for (uint32_t i = 0; i < glfwExtensionCount; i++) {
-		if (std::ranges::none_of(extensionProperties, [glfwExtension = glfwExtensions[i]](auto const& extensionProperty)
-			{return strcmp(extensionProperty.extensionName, glfwExtension) == 0;})) {
-			throw std::runtime_error("Required GLFW extension not supported!");
-		}
-	}
-
-	vk::InstanceCreateInfo createInfo;
-	createInfo.pApplicationInfo = &appInfo;
-	createInfo.enabledLayerCount = static_cast<uint32_t>(requiredLayers.size());
-	createInfo.ppEnabledLayerNames = requiredLayers.data();
-	createInfo.enabledExtensionCount = static_cast<uint32_t>(extensions_required.size());
-	createInfo.ppEnabledExtensionNames = extensions_required.data();
-
-	instance = vk::raii::Instance(context, createInfo);
-
-	auto extensions = context.enumerateInstanceExtensionProperties();
-
-	std::cout << "Available Extensions:\n";
-	for (const auto& extension : extensions) {
-		std::cout << '\t' << extension.extensionName << "\n";
-	}
-
-	std::cout << "Supported GLFW Extensions:\n";
-	for (uint32_t i = 0; i < glfwExtensionCount; i++) {
-		auto glfwExtension = glfwExtensions[i];
-		for (const auto& extension : extensions) {
-			if (strcmp(extension.extensionName, glfwExtension) == 0) {
-				std::cout << '\t' << extension.extensionName << "\n";
-			}
-		}
-	}
+    const vk::ApplicationInfo appInfo("Vulkan FEM", 1, "vulkan_fun", 1, vk::ApiVersion14);
+    std::uint32_t requiredCount = 0;
+    const char* const* required = glfwGetRequiredInstanceExtensions(&requiredCount);
+    if (!required) throw std::runtime_error("GLFW has no Vulkan window-system extensions");
+    std::vector<const char*> extensions(required, required+requiredCount);
+    std::vector<const char*> layers;
+#ifndef NDEBUG
+    const auto available = context.enumerateInstanceLayerProperties();
+    constexpr const char* validation = "VK_LAYER_KHRONOS_validation";
+    if (std::ranges::any_of(available, [&](const auto& entry) { return std::strcmp(entry.layerName, validation) == 0; })) {
+        layers.push_back(validation);
+        extensions.push_back(vk::EXTDebugUtilsExtensionName);
+    } else {
+        std::cerr << "VK_LAYER_KHRONOS_validation is unavailable\n";
+    }
+#endif
+    vk::InstanceCreateInfo info;
+    info.setPApplicationInfo(&appInfo).setPEnabledLayerNames(layers).setPEnabledExtensionNames(extensions);
+    instance = vk::raii::Instance(context, info);
+    if (!layers.empty()) {
+        using Severity = vk::DebugUtilsMessageSeverityFlagBitsEXT;
+        using Type = vk::DebugUtilsMessageTypeFlagBitsEXT;
+        vk::DebugUtilsMessengerCreateInfoEXT debugInfo;
+        debugInfo.setMessageSeverity(Severity::eWarning | Severity::eError)
+            .setMessageType(Type::eGeneral | Type::ePerformance | Type::eValidation)
+            .setPfnUserCallback(&debugCallback);
+        debugMessenger = vk::raii::DebugUtilsMessengerEXT(instance, debugInfo);
+    }
 }
 
-VKAPI_ATTR vk::Bool32 VKAPI_CALL HelloTriangleApplication::debugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT severity, vk::DebugUtilsMessageTypeFlagsEXT type, const vk::DebugUtilsMessengerCallbackDataEXT* pCallbackData, void* pUserdata) { // take
-	if (severity >= vk::DebugUtilsMessageSeverityFlagBitsEXT::eInfo) { // Return any validation layer that has severity greater than Info
-		std::cerr << "\n" << "Validation Layer: Type " << to_string(type) << " message: " << pCallbackData->pMessage << std::endl;
-	}
-	return VK_FALSE;
+VKAPI_ATTR vk::Bool32 VKAPI_CALL HelloTriangleApplication::debugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
+        vk::DebugUtilsMessageTypeFlagsEXT, const vk::DebugUtilsMessengerCallbackDataEXT* data, void*) {
+    std::cerr << "Vulkan " << vk::to_string(severity) << ": " << data->pMessage << '\n';
+    return VK_FALSE;
 }
 
-void HelloTriangleApplication::setupDebugMessenger() {
-	if (!enableValidationLayers) return;
+void HelloTriangleApplication::initVulkan() {
+    createInstance();
+    appWindow.createSurface(instance);
+    appDevice.init(instance, appWindow.getSurface());
+    appSwapChain.init(appWindow.getWindow(), appDevice.getPhysicalDevice(), appDevice.getDevice(), appWindow.getSurface());
+    rebuildTargets();
+    appBuffer.init(appDevice.getDevice(), appDevice.getQueueFamilyIndex(), appSwapChain.getImages(),
+        appSwapChain.getExtent(), appSwapChain.getImageViews(), appPipeline);
+    appBuffer.createCommandPool();
+    appBuffer.createCommandBuffers();
 
-	vk::DebugUtilsMessageSeverityFlagsEXT severityFlags(vk::DebugUtilsMessageSeverityFlagBitsEXT::eVerbose | vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning | vk::DebugUtilsMessageSeverityFlagBitsEXT::eError);
-	vk::DebugUtilsMessageTypeFlagsEXT messageTypeFlags(vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral | vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance | vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation);
-	vk::DebugUtilsMessengerCreateInfoEXT debugUtilsMessengerCreateInfoEXT;
-
-	debugUtilsMessengerCreateInfoEXT.messageSeverity = severityFlags;
-	debugUtilsMessengerCreateInfoEXT.messageType = messageTypeFlags;
-	debugUtilsMessengerCreateInfoEXT.pfnUserCallback = &debugCallback;
-
-	debugMessenger = instance.createDebugUtilsMessengerEXT(debugUtilsMessengerCreateInfoEXT);
+    const auto& device = appDevice.getDevice();
+    for (std::uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+        presentCompleteSemaphores.emplace_back(device, vk::SemaphoreCreateInfo());
+        inFlightFences.emplace_back(device, vk::FenceCreateInfo(vk::FenceCreateFlagBits::eSignaled));
+    }
 }
 
-void HelloTriangleApplication::createSyncObjects() {
-	assert(presentCompleteSemaphores.empty() && renderFinishedSemaphores.empty() && inFlightFences.empty());
-	for (size_t i = 0; i < appSwapChain.getImages().size(); i++) {
-		renderFinishedSemaphores.emplace_back(appDevice.getDevice(), vk::SemaphoreCreateInfo());
-	}
-	for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
-		vk::FenceCreateInfo fenceInfo{};
-		presentCompleteSemaphores.emplace_back(appDevice.getDevice(), vk::SemaphoreCreateInfo());
-		inFlightFences.emplace_back(appDevice.getDevice(), vk::FenceCreateInfo(fenceInfo.flags = vk::FenceCreateFlagBits::eSignaled));
-	}
+void HelloTriangleApplication::createPresentSemaphores() {
+    renderFinishedSemaphores.clear();
+    for (std::size_t i = 0; i < appSwapChain.getImages().size(); ++i) {
+        renderFinishedSemaphores.emplace_back(appDevice.getDevice(), vk::SemaphoreCreateInfo());
+    }
 }
 
-void HelloTriangleApplication::createRenderPass() {
-	vk::SubpassDependency dependency{};
-	dependency.srcSubpass = vk::SubpassExternal;
-	dependency.dstSubpass = 0;
-	dependency.srcStageMask = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-	dependency.dstStageMask = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-	dependency.srcAccessMask = vk::AccessFlagBits::eNone;
-	dependency.dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
-
-	vk::RenderPassCreateInfo renderPassInfo{};
-	renderPassInfo.dependencyCount = 1;
-	renderPassInfo.pDependencies = &dependency;
+void HelloTriangleApplication::rebuildTargets() {
+    appSwapChain.createSwapChain();
+    appSwapChain.createImageViews();
+    if (!options_.triangle) {
+        depth_.rebuild(appDevice.getPhysicalDevice(), appDevice.getDevice(), appSwapChain.getExtent(), appSwapChain.getImages().size());
+    }
+    appPipeline.rebuild(appDevice.getDevice(), appSwapChain.getSurfaceFormat().format, depth_.format());
+    createPresentSemaphores();
 }
 
 void HelloTriangleApplication::recreateSwapChain() {
-	int width, height = 0;
-	glfwGetFramebufferSize(appWindow.getWindow(), &width, &height);
-	while (width == 0 || height == 0) {
-		glfwGetFramebufferSize(appWindow.getWindow(), &width, &height);
-		glfwWaitEvents();
-	}
-
-	appDevice.getDevice().waitIdle();
-
-	appSwapChain.cleanupSwapChain();
-
-	appSwapChain.init(appWindow.getWindow(), appDevice.getPhysicalDevice(), appDevice.getDevice(), appWindow.getSurface());
-	appSwapChain.createSwapChain();
-	appSwapChain.createImageViews();
+    GLFWwindow* window = appWindow.getWindow();
+    int width = 0, height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    while ((width == 0 || height == 0) && !glfwWindowShouldClose(window)) {
+        glfwWaitEvents();
+        glfwGetFramebufferSize(window, &width, &height);
+    }
+    if (glfwWindowShouldClose(window)) return;
+    appDevice.getDevice().waitIdle();
+    appSwapChain.cleanupSwapChain();
+    rebuildTargets();
+    appBuffer.updateExtent(appSwapChain.getExtent());
+    framebufferResized = false;
 }
 
+void HelloTriangleApplication::loadScene(physics::SceneId id) {
+    auto next = physics::makeScene(id, options_);
+    auto render = std::make_unique<MeshRenderer>(appDevice.getPhysicalDevice(), appDevice.getDevice(), next,
+        appDevice.supportsCompute() && !options_.cpuMesh, options_.verifyGpu);
+    appDevice.getDevice().waitIdle();
+    mesh_ = std::move(render);
+    scene_ = std::move(next);
+    options_.scene = id;
+    simulatedTime_ = 0;
+    const std::string title = "Vulkan FEM | " + std::string(physics::sceneName(id));
+    glfwSetWindowTitle(appWindow.getWindow(), title.c_str());
+}
+
+void HelloTriangleApplication::stepSimulation() {
+    const double timestep = options_.frameTime/options_.substeps;
+    for (unsigned i = 0; i < options_.substeps; ++i) {
+        simulatedTime_ += timestep;
+        scene_.applyLoads(simulatedTime_, options_);
+        scene_.world.step(timestep, options_.solver);
+    }
+}
 
 void HelloTriangleApplication::mainLoop() {
-	while (!glfwWindowShouldClose(appWindow.getWindow())) {
-		glfwPollEvents();
-		drawFrame();
-	}
-
-	appDevice.getDevice().waitIdle();
+    using Clock = std::chrono::steady_clock;
+    GLFWwindow* window = appWindow.getWindow();
+    if (options_.triangle) glfwSetWindowTitle(window, "Vulkan | Triangle");
+    auto previous = Clock::now();
+    double elapsed = 0;
+    unsigned rendered = 0;
+    while (!glfwWindowShouldClose(window) && (!options_.frames || rendered < *options_.frames)) {
+        glfwPollEvents();
+        if (requestedScene_) {
+            loadScene(*requestedScene_);
+            requestedScene_.reset();
+            elapsed = 0;
+        }
+        const auto now = Clock::now();
+        elapsed = std::min(elapsed + std::chrono::duration<double>(now-previous).count(), 4*options_.frameTime);
+        previous = now;
+        if (mesh_ && !paused_) {
+            if (options_.frames) {
+                stepSimulation();
+            } else {
+                while (elapsed >= options_.frameTime) {
+                    elapsed -= options_.frameTime;
+                    stepSimulation();
+                }
+            }
+        } else {
+            elapsed = 0;
+        }
+        if (drawFrame()) ++rendered;
+    }
 }
 
-void HelloTriangleApplication::drawFrame() {
-	auto fenceResult = appDevice.getDevice().waitForFences(*inFlightFences[frameIndex], vk::True, UINT64_MAX);
-	if (fenceResult != vk::Result::eSuccess) {
-		throw std::runtime_error("Failed to wait for fence!");
-	};
+bool HelloTriangleApplication::drawFrame() {
+    const auto& device = appDevice.getDevice();
+    const auto frameFence = *inFlightFences[frameIndex];
+    if (device.waitForFences(frameFence, true, UINT64_MAX) != vk::Result::eSuccess) {
+        throw std::runtime_error("Failed to wait for frame fence");
+    }
 
-	vk::Result result;
-	uint32_t imageIndex;
-	try {
-		auto [acquireResult, acquiredImageIndex] = appSwapChain.getSwapChain().acquireNextImage(
-			UINT64_MAX, *presentCompleteSemaphores[frameIndex], nullptr);
-		result = acquireResult;
-		imageIndex = acquiredImageIndex;
-	}
-	catch (const vk::OutOfDateKHRError){
-		HelloTriangleApplication::recreateSwapChain();
-		return;
-	}
+    bool suboptimal = false;
+    std::uint32_t imageIndex;
+    try {
+        auto [result, index] = appSwapChain.getSwapChain().acquireNextImage(
+            UINT64_MAX, *presentCompleteSemaphores[frameIndex], nullptr);
+        if (result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR) {
+            throw std::runtime_error("Failed to acquire swapchain image");
+        }
+        suboptimal = result == vk::Result::eSuboptimalKHR;
+        imageIndex = index;
+    } catch (const vk::OutOfDateKHRError&) {
+        recreateSwapChain();
+        return false;
+    }
 
-	if (result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR) {
-		assert(result == vk::Result::eTimeout || result == vk::Result::eSuboptimalKHR);
-		throw std::runtime_error("Failed to Acquire Swapchain Image!");
-	}
+    if (mesh_) mesh_->update(frameIndex, scene_.world.positions());
+    appBuffer.frameIndex = frameIndex;
+    appBuffer.recordCommandBuffer(imageIndex, mesh_.get(), depth_);
 
-	// Only reset the fence if we are submitting work
-	appDevice.getDevice().resetFences(*inFlightFences[frameIndex]);
+    const vk::PipelineStageFlags stage = vk::PipelineStageFlagBits::eColorAttachmentOutput;
+    const auto wait = *presentCompleteSemaphores[frameIndex];
+    const auto signal = *renderFinishedSemaphores[imageIndex];
+    const auto command = *appBuffer.getCommandBuffer(frameIndex);
+    const vk::SubmitInfo submission(wait, stage, command, signal);
+    device.resetFences(frameFence);
+    appDevice.getQueue().submit(submission, frameFence);
+    if (options_.verifyGpu) {
+        if (device.waitForFences(frameFence, true, UINT64_MAX) != vk::Result::eSuccess) {
+            throw std::runtime_error("Failed to wait for compute verification");
+        }
+        maxGpuDifference_ = std::max(maxGpuDifference_, mesh_->verify(frameIndex));
+        ++verifiedFrames_;
+    }
 
-	appBuffer.frameIndex = frameIndex;
-	appBuffer.recordCommandBuffer(imageIndex);
-
-	vk::PipelineStageFlags waitDestinationStageMask(vk::PipelineStageFlagBits::eColorAttachmentOutput);
-	vk::SubmitInfo submitInfo{};
-	submitInfo.waitSemaphoreCount = 1;
-	submitInfo.pWaitSemaphores = &*presentCompleteSemaphores[frameIndex];
-	submitInfo.pWaitDstStageMask = &waitDestinationStageMask;
-	submitInfo.commandBufferCount = 1;
-	submitInfo.pCommandBuffers = &*appBuffer.getCommandBuffer(frameIndex);
-	submitInfo.signalSemaphoreCount = 1;
-	submitInfo.pSignalSemaphores = &*renderFinishedSemaphores[imageIndex];
-
-	appDevice.getQueue().submit(submitInfo, *inFlightFences[frameIndex]);
-
-	vk::PresentInfoKHR presentInfoKHR{};
-	presentInfoKHR.waitSemaphoreCount = 1;
-	presentInfoKHR.pWaitSemaphores = &*renderFinishedSemaphores[imageIndex];
-	presentInfoKHR.swapchainCount = 1;
-	presentInfoKHR.pSwapchains = &*appSwapChain.getSwapChain();
-	presentInfoKHR.pImageIndices = &imageIndex;
-
-	try {
-		result = appDevice.getQueue().presentKHR(presentInfoKHR);
-	}
-	catch (const vk::OutOfDateKHRError) {
-		framebufferResized = false;
-		HelloTriangleApplication::recreateSwapChain();
-		return;
-	}
-
-	if ((result == vk::Result::eSuboptimalKHR) || framebufferResized) {
-		framebufferResized = false;
-		HelloTriangleApplication::recreateSwapChain();
-	}
-	else {
-		// There are not other success codes than eSuccess; on any other error code, presentKHR already threw an exception
-		assert(result == vk::Result::eSuccess);
-	}
-
-	frameIndex = (frameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
-}
-
-void HelloTriangleApplication::cleanup() {
-	appDevice.getDevice().waitIdle();
-	
-	appBuffer.cleanup();
-	appPipeline.cleanup();
-	appSwapChain.cleanupSwapChain();
-	
-	inFlightFences.clear();
-	presentCompleteSemaphores.clear();
-	renderFinishedSemaphores.clear();
-	
-	appDevice.cleanup();
-
-	appWindow.getSurface() = nullptr;
-	debugMessenger = nullptr;
-	instance = nullptr;
-	glfwDestroyWindow(appWindow.getWindow());
-	glfwTerminate();
+    const auto swapchain = *appSwapChain.getSwapChain();
+    const vk::PresentInfoKHR present(signal, swapchain, imageIndex);
+    try {
+        suboptimal |= appDevice.getQueue().presentKHR(present) == vk::Result::eSuboptimalKHR;
+    } catch (const vk::OutOfDateKHRError&) {
+        suboptimal = true;
+    }
+    if (suboptimal || framebufferResized) recreateSwapChain();
+    frameIndex = (frameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
+    return true;
 }

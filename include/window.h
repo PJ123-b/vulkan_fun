@@ -7,17 +7,20 @@ class HelloTriangleApplication;
 
 class window {
 public:
-	void init(HelloTriangleApplication* app);
-	void initWindow();
-	void createSurface(vk::raii::Instance& inst);
-	void surfaceInfo(vk::raii::Instance& inst);
+    window() = default;
+    ~window();
+    window(const window&) = delete;
+    window& operator=(const window&) = delete;
 
-	GLFWwindow* getWindow() const { return window_m; }
-	vk::raii::SurfaceKHR& getSurface() { return surface; }
+    void initWindow(HelloTriangleApplication* app);
+    void createSurface(vk::raii::Instance& instance);
+
+    GLFWwindow* getWindow() const { return window_m; }
+    const vk::raii::SurfaceKHR& getSurface() const { return surface; }
+
 private:
-	HelloTriangleApplication* app_ptr = nullptr;
-	GLFWwindow* window_m = nullptr;
-	vk::raii::SurfaceKHR surface = nullptr;
+    GLFWwindow* window_m = nullptr;
+    vk::raii::SurfaceKHR surface = nullptr;
 };
 
 #endif
